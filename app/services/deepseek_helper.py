@@ -13,7 +13,7 @@ DeepSeek V4 / V4.1 模型兼容性辅助模块。
 核心策略：
 1. 对 V4 系列模型使用 DeepSeekProvider（而非 OpenAIProvider），确保
    reasoning_content 的正确读取和回传（pydantic_ai 原生支持）
-2. 对 2026-09-10 新增的 ``deepseek-flash`` 别名补齐 V4 profile；固定在
+2. 对 2026-09-10 新增的 ``deepseek-flash`` 别名补齐 V4 profile；使用
    pydantic-ai 1.x 时，上游 profile 仍只识别 ``deepseek-v4-*``
 3. 非思考模式下 tool_choice='auto' 由 pydantic_ai 正常发送，DeepSeek V4 系列原生支持
 4. 统一使用 https://api.deepseek.com/v1 作为基础 URL
@@ -90,14 +90,23 @@ def _build_current_flash_profile(
     if profile is None:
         return None
 
-    openai_profile = OpenAIModelProfile.from_profile(profile)
-    if model_name.strip().lower() != DEEPSEEK_FLASH_MODEL:
-        return openai_profile
+    is_flash = model_name.strip().lower() == DEEPSEEK_FLASH_MODEL
+    # V2 profiles are TypedDicts; V1 profiles are dataclasses. Preserve the
+    # provider's resolved fields and override only the alias capabilities.
+    if isinstance(profile, dict):
+        if not is_flash:
+            return profile
+        return {
+            **profile,
+            'supports_thinking': True,
+            'openai_chat_thinking_field': 'reasoning_content',
+            'openai_chat_send_back_thinking_parts': 'field',
+            'openai_supports_tool_choice_required': False,
+        }
 
-    # QTable intentionally stays on pydantic-ai 1.x until the Agent retry API
-    # migration is complete. In 1.x model profiles are dataclasses, so preserve
-    # the resolved DeepSeek/OpenAI fields with dataclasses.replace and override
-    # only the two alias-sensitive capabilities.
+    openai_profile = OpenAIModelProfile.from_profile(profile)
+    if not is_flash:
+        return openai_profile
     return replace(
         openai_profile,
         supports_thinking=True,
