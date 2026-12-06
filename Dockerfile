@@ -77,6 +77,7 @@ RUN set -eux; \
     python -m pip install --no-cache-dir --index-url "$PIP_INDEX_URL" --upgrade \
       pip==26.2.1 setuptools==84.0.0 wheel==0.46.3 \
     && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y pip \
