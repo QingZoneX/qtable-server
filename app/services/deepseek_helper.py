@@ -8,12 +8,12 @@ DeepSeek V4 / V4.1 模型兼容性辅助模块。
 - 思考模式（reasoning_effort 被设置为有效值，如 'medium'/'high'）：
   需要移除 tool_choice 参数，并完整回传 reasoning_content 与 tool_calls，
   且确保 content 字段非空。当前通过 DeepSeekProvider 的 profile 配置
-  （openai_supports_tool_choice_required=False）兼容处理。
+  （V1: openai_supports_tool_choice_required=False；V2: supports_forced_tool_choice=False）兼容处理。
 
 核心策略：
 1. 对 V4 系列模型使用 DeepSeekProvider（而非 OpenAIProvider），确保
    reasoning_content 的正确读取和回传（pydantic_ai 原生支持）
-2. 对 2026-09-10 新增的 ``deepseek-flash`` 别名补齐 V4 profile；固定在
+2. 对 2026-09-10 新增的 ``deepseek-flash`` 别名补齐 V4 profile；使用
    pydantic-ai 1.x 时，上游 profile 仍只识别 ``deepseek-v4-*``
 3. 非思考模式下 tool_choice='auto' 由 pydantic_ai 正常发送，DeepSeek V4 系列原生支持
 4. 统一使用 https://api.deepseek.com/v1 作为基础 URL
@@ -26,7 +26,7 @@ from dataclasses import replace
 
 from openai import AsyncOpenAI
 from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.profiles.openai import OpenAIModelProfile
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.providers.deepseek import DeepSeekProvider
 
 logger = logging.getLogger(__name__)
@@ -84,22 +84,35 @@ def create_deepseek_client(
 def _build_current_flash_profile(
     provider: DeepSeekProvider,
     model_name: str,
-) -> OpenAIModelProfile | None:
+) -> ModelProfile | None:
     """补齐 pydantic-ai 1.x 对 ``deepseek-flash`` V4.1 别名的 profile 识别。"""
     profile = provider.model_profile(model_name)
     if profile is None:
         return None
 
-    openai_profile = OpenAIModelProfile.from_profile(profile)
     if model_name.strip().lower() != DEEPSEEK_FLASH_MODEL:
-        return openai_profile
+        return profile
 
-    # QTable intentionally stays on pydantic-ai 1.x until the Agent retry API
-    # migration is complete. In 1.x model profiles are dataclasses, so preserve
-    # the resolved DeepSeek/OpenAI fields with dataclasses.replace and override
-    # only the two alias-sensitive capabilities.
+    # pydantic-ai predates the V4.1 alias and only treats
+    # ``deepseek-v4-*`` as reasoning-capable / incompatible with
+    # tool_choice="required". Preserve every other DeepSeek profile field and
+    # override only the two alias-sensitive capabilities.
+    # V2 resolves TypedDict profiles and translates the deprecated OpenAI
+    # forcing flag to the provider-independent key. Never mutate provider defaults.
+    if isinstance(profile, dict):
+        updated = dict(profile)
+        updated.pop('openai_supports_tool_choice_required', None)
+        updated.update(
+            supports_thinking=True,
+            openai_chat_thinking_field='reasoning_content',
+            openai_chat_send_back_thinking_parts='field',
+            supports_forced_tool_choice=False,
+        )
+        return updated
+
+    # V1 uses dataclass profiles.
     return replace(
-        openai_profile,
+        profile,
         supports_thinking=True,
         openai_supports_tool_choice_required=False,
     )
@@ -120,7 +133,7 @@ def build_deepseek_model(
     - supports_thinking=True
     - openai_chat_thinking_field='reasoning_content'
     - openai_chat_send_back_thinking_parts='field'
-    - openai_supports_tool_choice_required=False
+    - V1 openai_supports_tool_choice_required=False / V2 supports_forced_tool_choice=False
 
     非 V4 DeepSeek 模型使用 OpenAIProvider + 标准 OpenAIChatModel。
 

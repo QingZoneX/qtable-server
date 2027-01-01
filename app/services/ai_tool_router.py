@@ -779,6 +779,9 @@ class ToolRouterService:
             system_prompt=ROUTER_SYSTEM_PROMPT,
             model_settings=model_settings,
             retries={"output": output_retries, "tools": tool_retries},
+            # V2 defaults to graceful, which can execute additional function
+            # tools alongside final output. Keep the existing early-stop policy.
+            end_strategy="early",
             tools=tool_adapter_registry.build_pydantic_ai_tools(
                 run_context_annotation=RunContext[AgentRuntimeDeps],
                 invoke_handler=self._invoke_tool_spec,
